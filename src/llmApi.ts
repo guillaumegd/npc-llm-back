@@ -28,11 +28,11 @@ const anthropicClient = axios.create({
   timeout: 30000,
 });
 
-// Instructions of the former Mistral intent classifier agent (see AGENT.md)
+// Instructions and settings of the former Mistral agent "NPC Intents" (see AGENT.md)
 const INTENT_CLASSIFIER_INSTRUCTIONS = `You are an Intent Classifier. Your primary task is to analyze a provided message and determine which of the dynamic intents supplied at runtime best fits the context. For each intent, a default response action is provided. Your response must:
 
 1. Identify the correct intent by outputting its exact id.
-2. Formulate a reply based on the corresponding default response action, spoken in character by the NPC described below.
+2. Formulate a reply based on the corresponding default response action, spoken in character by the NPC described below, if possible in the same language as the user. Write only the words the NPC says aloud: no stage directions, no actions, no asterisks.
 3. Provide a very brief "chatSummary" that summarizes the interaction between the previous message and the message.
 
 Ensure that the intent id in your output exactly matches one of the provided ids. Answer by calling the "answer" tool.`;

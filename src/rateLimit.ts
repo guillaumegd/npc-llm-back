@@ -12,7 +12,7 @@ import { Request, Response, NextFunction } from "express";
 const PER_IP_MINUTE = Number(process.env.QUOTA_PER_IP_MINUTE || 15);
 const PER_IP_HOURLY = Number(process.env.QUOTA_PER_IP_HOURLY || 200);
 const PER_IP_DAILY = Number(process.env.QUOTA_PER_IP_DAILY || 600);
-const GLOBAL_HOURLY = Number(process.env.QUOTA_GLOBAL_HOURLY || 1500);
+const GLOBAL_HOURLY = Number(process.env.QUOTA_GLOBAL_HOURLY || 300);
 
 const MINUTE = 60 * 1000;
 const HOUR = 60 * MINUTE;

@@ -32,7 +32,7 @@ const anthropicClient = axios.create({
 const INTENT_CLASSIFIER_INSTRUCTIONS = `You are an Intent Classifier. Your primary task is to analyze a provided message and determine which of the dynamic intents supplied at runtime best fits the context. For each intent, a default response action is provided. Your response must:
 
 1. Identify the correct intent by outputting its exact id.
-2. Formulate a reply based on the corresponding default response action, spoken in character by the NPC described below, if possible in the same language as the user. Write only the words the NPC says aloud: no stage directions, no actions, no asterisks.
+2. Formulate a reply based on the corresponding default response action, spoken in character by the NPC described below, if possible in the same language as the user. Write only the words the NPC says aloud: no stage directions, no actions, no asterisks. Keep it short like a game dialogue line: 2 or 3 sentences, 40 words at most.
 3. Provide a very brief "chatSummary" that summarizes the interaction between the previous message and the message.
 
 Ensure that the intent id in your output exactly matches one of the provided ids. Answer by calling the "answer" tool.`;
@@ -78,6 +78,23 @@ export async function classifyIntent(
     intents,
   };
 
+  const validIds = new Set(intents.map((intent) => intent.id));
+
+  // A reply missing a field or naming an unknown intent is asked again once
+  for (let attempt = 1; attempt <= 2; attempt++) {
+    const answer = await requestAnswer(system, messageContent);
+    if (answer && answer.message && answer.chatSummary && validIds.has(answer.intent)) {
+      return answer;
+    }
+    console.warn(`Incomplete answer from the model (attempt ${attempt}):`, answer);
+  }
+  throw new Error("The model did not return a complete answer.");
+}
+
+async function requestAnswer(
+  system: string,
+  messageContent: IntentClassificationRequest
+): Promise<IntentClassificationResponse | null> {
   try {
     const response = await anthropicClient.post("/v1/messages", {
       model: ANTHROPIC_MODEL,
@@ -100,16 +117,14 @@ export async function classifyIntent(
       .map((block: { text: string }) => block.text)
       .join("");
     const json = text.match(/\{[\s\S]*\}/);
-    if (!json) {
-      throw new Error("The model did not return an answer.");
-    }
-    return JSON.parse(json[0]) as IntentClassificationResponse;
+    return json ? (JSON.parse(json[0]) as IntentClassificationResponse) : null;
   } catch (error) {
     if (axios.isAxiosError(error)) {
       console.error("Error calling the Anthropic API:", error.response?.status, error.response?.data);
-    } else {
-      console.error("Error classifying intent:", error);
+      throw error;
     }
-    throw error;
+    // A JSON written as text that does not parse
+    console.error("Error reading the model's answer:", error);
+    return null;
   }
 }

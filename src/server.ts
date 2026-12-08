@@ -11,6 +11,7 @@ import redoc from 'redoc-express';
 import fs from 'fs';
 import path from 'path';
 import cors from 'cors';
+import { llmQuota, INPUT_LIMITS, clip } from "./rateLimit";
 
 // Load environment variables from a .env file into process.env
 dotenv.config();
@@ -19,11 +20,12 @@ dotenv.config();
 const app = express();
 
 // Add middleware to parse JSON bodies
-app.use(express.json());
+app.use(express.json({ limit: "16kb" }));
 
 // Configure CORS middleware
 app.use(cors({
-  origin: '*', // Autorise toutes les origines - à remplacer par l'URL de votre frontend en production
+  // Only the demo front and local development may call the API from a browser
+  origin: (process.env.ALLOWED_ORIGINS || 'https://npc-llm-front.vercel.app,http://localhost:5173,http://localhost:3000').split(','),
   methods: ['GET', 'POST', 'PUT', 'DELETE', 'OPTIONS'],
   allowedHeaders: ['Content-Type', 'Authorization']
 }));
@@ -91,7 +93,10 @@ const port: number = 3000;
  */
 app.post("/chat", async (req: Request, res: Response<ConversationNode | ErrorResponse>) => {
   try {
-    const { message, node_id: nodeId, previousMessage, chatSummary } = req.body;
+    const message = clip(req.body.message, INPUT_LIMITS.message);
+    const nodeId = clip(req.body.node_id, 100);
+    const previousMessage = clip(req.body.previousMessage, INPUT_LIMITS.previousMessage);
+    const chatSummary = clip(req.body.chatSummary, INPUT_LIMITS.chatSummary);
     // Extraire characterId et le convertir en nombre
     const characterId = req.body.characterId ? parseInt(req.body.characterId, 10) : 1;
 
@@ -105,6 +110,11 @@ app.post("/chat", async (req: Request, res: Response<ConversationNode | ErrorRes
       res.json(firstNode);
       return;
     }
+
+    // Only the calls that reach the LLM count against the quotas
+    let allowed = false;
+    llmQuota(req, res, () => { allowed = true; });
+    if (!allowed) return;
 
     const answer = await answerTo(message, nodeId, previousMessage, chatSummary, characterId);
     res.json(answer);

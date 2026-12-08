@@ -98,7 +98,7 @@ async function requestAnswer(
   try {
     const response = await anthropicClient.post("/v1/messages", {
       model: ANTHROPIC_MODEL,
-      max_tokens: 1024,
+      max_tokens: 2048,
       system,
       tools: [ANSWER_TOOL],
       tool_choice: { type: "auto" },

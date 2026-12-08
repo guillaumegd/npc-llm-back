@@ -8,35 +8,29 @@ import { Request, Response, NextFunction } from "express";
  * monthly limit set on the Anthropic workspace that owns the key.
  */
 
-const PER_IP_HOURLY = Number(process.env.QUOTA_PER_IP_HOURLY || 40);
-const PER_IP_DAILY = Number(process.env.QUOTA_PER_IP_DAILY || 150);
-const GLOBAL_HOURLY = Number(process.env.QUOTA_GLOBAL_HOURLY || 600);
+// A person waits for each reply (3 to 4 s) and then types: a burst is the sign of a bot.
+const PER_IP_MINUTE = Number(process.env.QUOTA_PER_IP_MINUTE || 15);
+const PER_IP_HOURLY = Number(process.env.QUOTA_PER_IP_HOURLY || 200);
+const PER_IP_DAILY = Number(process.env.QUOTA_PER_IP_DAILY || 600);
+const GLOBAL_HOURLY = Number(process.env.QUOTA_GLOBAL_HOURLY || 1500);
 
-const HOUR = 60 * 60 * 1000;
+const MINUTE = 60 * 1000;
+const HOUR = 60 * MINUTE;
 const DAY = 24 * HOUR;
 
-interface Window {
-  start: number;
-  count: number;
+interface Visitor {
+  recent: number[]; // times of the messages of the last hour (sliding windows)
+  dayStart: number;
+  dayCount: number;
 }
 
-const hourlyByIp = new Map<string, Window>();
-const dailyByIp = new Map<string, Window>();
-let globalHour: Window = { start: Date.now(), count: 0 };
+const visitors = new Map<string, Visitor>();
+let globalRecent: number[] = [];
 
-function hit(windows: Map<string, Window>, key: string, length: number, now: number): number {
-  let window = windows.get(key);
-  if (!window || now - window.start >= length) {
-    window = { start: now, count: 0 };
-    windows.set(key, window);
+function forgetIdle(now: number) {
+  for (const [ip, visitor] of visitors) {
+    if (now - visitor.dayStart >= DAY) visitors.delete(ip);
   }
-  window.count++;
-  return window.count;
-}
-
-function forgetExpired(now: number) {
-  for (const [key, window] of hourlyByIp) if (now - window.start >= HOUR) hourlyByIp.delete(key);
-  for (const [key, window] of dailyByIp) if (now - window.start >= DAY) dailyByIp.delete(key);
 }
 
 function clientIp(req: Request): string {
@@ -47,26 +41,48 @@ function clientIp(req: Request): string {
   return req.ip || "unknown";
 }
 
+function refuse(res: Response, retryAfterSeconds: number, error: string) {
+  res.setHeader("Retry-After", String(Math.max(1, Math.ceil(retryAfterSeconds))));
+  res.status(429).json({ error });
+}
+
 export function llmQuota(req: Request, res: Response, next: NextFunction) {
   const now = Date.now();
-  if (hourlyByIp.size > 10000) forgetExpired(now);
+  if (visitors.size > 10000) forgetIdle(now);
 
-  if (now - globalHour.start >= HOUR) globalHour = { start: now, count: 0 };
-  if (globalHour.count >= GLOBAL_HOURLY) {
-    res.status(429).json({ error: "The characters are resting for a while. Please come back later." });
+  globalRecent = globalRecent.filter((time) => now - time < HOUR);
+  if (globalRecent.length >= GLOBAL_HOURLY) {
+    refuse(res, (globalRecent[0] + HOUR - now) / 1000, "The characters are resting for a while. Please come back later.");
     return;
   }
 
   const ip = clientIp(req);
-  const hourly = hit(hourlyByIp, ip, HOUR, now);
-  const daily = hit(dailyByIp, ip, DAY, now);
-  if (hourly > PER_IP_HOURLY || daily > PER_IP_DAILY) {
-    res.setHeader("Retry-After", hourly > PER_IP_HOURLY ? "3600" : "86400");
-    res.status(429).json({ error: "You have talked a lot! Please take a break and come back later." });
+  let visitor = visitors.get(ip);
+  if (!visitor) {
+    visitor = { recent: [], dayStart: now, dayCount: 0 };
+    visitors.set(ip, visitor);
+  }
+  if (now - visitor.dayStart >= DAY) {
+    visitor.dayStart = now;
+    visitor.dayCount = 0;
+  }
+  visitor.recent = visitor.recent.filter((time) => now - time < HOUR);
+  const lastMinute = visitor.recent.filter((time) => now - time < MINUTE);
+
+  // Refused messages are not counted, so a person who waits gets through again
+  if (lastMinute.length >= PER_IP_MINUTE) {
+    refuse(res, (lastMinute[0] + MINUTE - now) / 1000, "Easy there, give the character a moment to breathe and try again.");
+    return;
+  }
+  if (visitor.recent.length >= PER_IP_HOURLY || visitor.dayCount >= PER_IP_DAILY) {
+    refuse(res, visitor.recent.length >= PER_IP_HOURLY ? (visitor.recent[0] + HOUR - now) / 1000 : (visitor.dayStart + DAY - now) / 1000,
+      "You have talked a lot! Please take a break and come back later.");
     return;
   }
 
-  globalHour.count++;
+  visitor.recent.push(now);
+  visitor.dayCount++;
+  globalRecent.push(now);
   next();
 }
 

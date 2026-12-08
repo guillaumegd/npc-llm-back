@@ -1,7 +1,7 @@
 // Import the 'express' module along with 'Request' and 'Response' types from express
 import express, { Request, Response } from "express";
 import dotenv from "dotenv";
-import { classifyIntent } from "./mistralApi";
+import { classifyIntent } from "./llmApi";
 import { answerTo, getFirstConversationNode } from "./promptUtils";
 import { ConversationNode } from "./types/conversation";
 import { ErrorResponse } from "./types/response";

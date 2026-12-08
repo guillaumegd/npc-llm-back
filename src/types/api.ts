@@ -1,5 +1,5 @@
 /**
- * Types related to external APIs (Mistral)
+ * Types related to external APIs (LLM)
  */
 
 import { ConversationNodeMinimal } from "./conversation";
@@ -23,7 +23,7 @@ export interface IntentClassificationResponse {
 }
 
 /**
- * Mistral API client configuration
+ * LLM API client configuration
  */
 export interface MistralApiConfig {
   baseURL: string;

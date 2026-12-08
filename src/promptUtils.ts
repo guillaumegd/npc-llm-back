@@ -1,6 +1,6 @@
 import fs from "fs";
 import path from "path";
-import { classifyIntent } from "./mistralApi";
+import { classifyIntent } from "./llmApi";
 import { ConversationNode, ConversationIntent } from "./types/conversation";
 
 // Function to prepare the system prompt based on persona.txt
